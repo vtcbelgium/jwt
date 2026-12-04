@@ -1,18 +1,23 @@
 # JWTDebugger
 
-[![Live Site](https://img.shields.io/badge/Live_Tool-jwt.othrys.be-0284c7?style=flat-square)](https://jwt.othrys.be)
-[![Privacy](https://img.shields.io/badge/Privacy-100%25_Client--Side-16a34a?style=flat-square)](https://jwt.othrys.be)
-[![Cookies](https://img.shields.io/badge/Cookies-0-blue?style=flat-square)](https://jwt.othrys.be)
-[![WCAG AA](https://img.shields.io/badge/Accessibility-WCAG_AA-blueviolet?style=flat-square)](https://jwt.othrys.be)
+Private in-browser JWT decoder, claims inspector, and signature tools—tokens never leave your device.
 
-> Fast, private, client-side zero-upload offline JWT token claims decoder. Runs 100% in your browser with zero server uploads, zero cookies, and no third-party trackers (anonymous cookieless page counts only).
+**Live:** [https://jwt.othrys.be](https://jwt.othrys.be)
 
-## Features
-- **100% Client-Side:** Files and confidential data never leave your device.
-- **Zero Cookies & Zero Trackers:** Closed-valve privacy architecture: 0 third-party scripts; first-party anonymous page counts via stats.othrys.be.
-- **Keyboard Spotlight:** Jump to any of the 20 sovereign tools anytime by pressing <kbd>⌘K</kbd> or <kbd>Ctrl+K</kbd>.
-- **PWA Ready:** Works offline on laptops, MacBooks, tablets, and mobile devices.
+## How it works
 
-## Direct Web Access
-Use the live tool instantly without installing anything:
-[https://jwt.othrys.be](https://jwt.othrys.be)
+JWTDebugger runs **100% in your browser**. JWTs and secrets are processed locally with **zero uploads** to any server. **No account** is required. The app uses **no tracking cookies**.
+
+## Run locally
+
+```bash
+npm ci
+npm run dev
+```
+
+Open the URL shown by Vite (typically `http://localhost:5173`). To build static assets:
+
+```bash
+npm run build
+npm run preview
+```
