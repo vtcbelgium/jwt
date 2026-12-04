@@ -5,6 +5,15 @@ import { showToast } from './toast.ts';
 import { auditCookies } from './cookies.ts';
 import { auditVault } from './vault.ts';
 
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#039;');
+}
+
 // Initialize theme and modals on DOM ready
 document.addEventListener('DOMContentLoaded', () => {
   initTheme();
@@ -33,21 +42,14 @@ document.addEventListener('DOMContentLoaded', () => {
 
     const res = processInput(input);
     if (res.success) {
-      // Escape HTML for safe rendering
-      const escaped = res.data
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;')
-        .replace(/'/g, '&#039;');
-      outputRegion.innerHTML = `<pre><code>${escaped}</code></pre>`;
+      outputRegion.innerHTML = `<pre><code>${escapeHtml(res.data)}</code></pre>`;
       if (res.warnings && res.warnings.length > 0) {
-        const warningHtml = res.warnings.map(w => `<div class="warning">⚠ ${w}</div>`).join('');
+        const warningHtml = res.warnings.map(w => `<div class="warning">⚠ ${escapeHtml(w)}</div>`).join('');
         outputRegion.innerHTML += `<div class="warnings">${warningHtml}</div>`;
       }
       showToast('Completed successfully!');
     } else {
-      outputRegion.innerHTML = `<pre class="error">Error: ${res.error || 'Processing failed'}</pre>`;
+      outputRegion.innerHTML = `<pre class="error">Error: ${escapeHtml(res.error || 'Processing failed')}</pre>`;
       showToast('Error: ' + (res.error || 'Processing failed'));
     }
   });

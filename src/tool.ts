@@ -62,8 +62,9 @@ const ALGORITHM_REGISTRY: Record<string, AlgorithmInfo> = {
   'PS256': { name: 'PS256', description: 'RSASSA-PSS using SHA-256 and MGF1 with SHA-256', category: 'asymmetric', recommended: true },
   'PS384': { name: 'PS384', description: 'RSASSA-PSS using SHA-384 and MGF1 with SHA-384', category: 'asymmetric', recommended: true },
   'PS512': { name: 'PS512', description: 'RSASSA-PSS using SHA-512 and MGF1 with SHA-512', category: 'asymmetric', recommended: true },
-  'EdDSA': { name: 'EdDSA', description: 'Edwards-curve Digital Signature Algorithm', category: 'asymmetric', recommended: true },
-  'none': { name: 'none', description: 'No signature (INSECURE)', category: 'none', recommended: false },
+  // Keys are uppercase so lookup can be case-insensitive. Display names stay canonical.
+  'EDDSA': { name: 'EdDSA', description: 'Edwards-curve Digital Signature Algorithm', category: 'asymmetric', recommended: true },
+  'NONE': { name: 'none', description: 'No signature (INSECURE)', category: 'none', recommended: false },
 };
 
 /**
@@ -78,6 +79,11 @@ const REGISTERED_CLAIMS = new Set([
  * Uses standard atob with padding correction and TextDecoder for safety.
  */
 export function base64UrlDecode(input: string): string {
+  // Reject whitespace, non-alphabet characters, and padding that is not a short suffix.
+  // Standard base64 "+" and "/" stay accepted; JWT tokens use the URL-safe form.
+  if (typeof input !== 'string' || !/^[A-Za-z0-9+/_-]*=*$/.test(input) || (input.match(/=/g) || []).length > 2) {
+    throw new Error('Invalid base64url encoding: malformed alphabet or padding');
+  }
   // Restore padding
   let padded = input.replace(/-/g, '+').replace(/_/g, '/');
   const padLength = (4 - (padded.length % 4)) % 4;
@@ -95,6 +101,10 @@ export function base64UrlDecode(input: string): string {
   }
 }
 
+function isJsonObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
 /**
  * Parses a JWT token string into its components.
  * Returns null if the token structure is invalid.
@@ -108,8 +118,14 @@ export function parseJWT(token: string): DecodedJWT | null {
   let header: Record<string, unknown>;
   let payload: Record<string, unknown>;
   try {
-    header = JSON.parse(base64UrlDecode(headerB64));
-    payload = JSON.parse(base64UrlDecode(payloadB64));
+    const parsedHeader: unknown = JSON.parse(base64UrlDecode(headerB64));
+    const parsedPayload: unknown = JSON.parse(base64UrlDecode(payloadB64));
+    // JOSE requires both the header and the payload to be JSON objects.
+    if (!isJsonObject(parsedHeader) || !isJsonObject(parsedPayload)) {
+      return null;
+    }
+    header = parsedHeader;
+    payload = parsedPayload;
   } catch {
     return null;
   }
@@ -125,7 +141,18 @@ export function parseJWT(token: string): DecodedJWT | null {
  * Analyzes a timestamp claim (exp, iat, nbf) against a reference time.
  */
 export function analyzeTimestamp(epoch: number, reference: number = Date.now() / 1000): TimestampAnalysis {
-  const date = new Date(epoch * 1000);
+  const ms = epoch * 1000;
+  const date = new Date(ms);
+  if (!Number.isFinite(epoch) || !Number.isFinite(reference) || !Number.isFinite(ms) || Number.isNaN(date.getTime())) {
+    return {
+      claim: '',
+      epoch,
+      iso: 'Invalid Date',
+      human: 'Invalid Date',
+      status: 'unknown',
+      relative: 'invalid timestamp',
+    };
+  }
   const iso = date.toISOString();
   const human = date.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'medium' });
   
@@ -158,6 +185,14 @@ export function analyzeTimestamp(epoch: number, reference: number = Date.now() /
  * Retrieves algorithm metadata from the registry.
  */
 export function getAlgorithmInfo(alg: string): AlgorithmInfo {
+  if (typeof alg !== 'string' || alg.length === 0) {
+    return {
+      name: typeof alg === 'string' ? alg : 'unknown',
+      description: 'Unknown or custom algorithm',
+      category: 'unknown',
+      recommended: false,
+    };
+  }
   const normalized = alg.toUpperCase();
   return ALGORITHM_REGISTRY[normalized] || {
     name: alg,
@@ -209,9 +244,9 @@ export function processInput(input: string): ToolResult {
     lines.push(`${key}: ${formatClaimValue(key, value)}`);
   }
   
-  // Algorithm check
-  const alg = decoded.header.alg as string | undefined;
-  if (alg) {
+  // Algorithm check. Only strings are JOSE algorithm names; other JSON types must not throw.
+  const alg: unknown = decoded.header.alg;
+  if (typeof alg === 'string' && alg.length > 0) {
     const algInfo = getAlgorithmInfo(alg);
     lines.push(`\nAlgorithm: ${algInfo.name} (${algInfo.category})`);
     lines.push(`Description: ${algInfo.description}`);
@@ -222,8 +257,10 @@ export function processInput(input: string): ToolResult {
     if (algInfo.category === 'none') {
       warnings.push('CRITICAL: Token uses "none" algorithm - no signature verification!');
     }
-  } else {
+  } else if (alg === undefined || alg === null || alg === '') {
     warnings.push('Missing "alg" claim in header');
+  } else {
+    warnings.push('Invalid "alg" claim in header');
   }
   
   // Payload
@@ -234,11 +271,15 @@ export function processInput(input: string): ToolResult {
     const prefix = isRegistered ? '● ' : '  ';
     lines.push(`${prefix}${key}: ${formatClaimValue(key, value)}`);
     
-    // Timestamp-specific warnings
-    if ((key === 'exp' || key === 'nbf') && typeof value === 'number') {
+    // exp is unsatisfied in the past. nbf is unsatisfied only while it is still in the future (RFC 7519).
+    if ((key === 'exp' || key === 'nbf' || key === 'iat') && typeof value === 'number') {
       const analysis = analyzeTimestamp(value, now);
-      if (analysis.status === 'expired') {
-        warnings.push(`Token ${key === 'exp' ? 'expired' : 'not yet valid'} (${key}: ${analysis.relative})`);
+      if (analysis.status === 'unknown') {
+        warnings.push(`Invalid numeric date for ${key}`);
+      } else if (key === 'exp' && analysis.status === 'expired') {
+        warnings.push(`Token expired (exp: ${analysis.relative})`);
+      } else if (key === 'nbf' && analysis.status === 'future') {
+        warnings.push(`Token not yet valid (nbf: ${analysis.relative})`);
       }
     }
   }
